@@ -1,5 +1,10 @@
 import Link from 'next/link';
 
+const SWAGGER_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(
+  /\/api\/v1\/?$/,
+  '/api/docs',
+);
+
 const modules = [
   {
     title: 'Double-Entry Ledger',
@@ -39,7 +44,7 @@ export default function HomePage() {
           Đăng nhập / Dùng thử Demo
         </Link>
         <a
-          href="http://localhost:4000/api/docs"
+          href={SWAGGER_URL}
           target="_blank"
           rel="noreferrer"
           className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-800"

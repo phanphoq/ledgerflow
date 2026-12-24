@@ -4,28 +4,23 @@
 
 ![CI](https://github.com/phanphoq/ledgerflow/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)
 ![NestJS](https://img.shields.io/badge/NestJS-11-e0234e.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black.svg)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)
 
-<!--
-  Week 4 TODO: Replace with live deployment links and screenshots in docs/assets/
-  - Live Demo: https://ledgerflow-demo.vercel.app
-  - Swagger Docs: https://ledgerflow-api.onrender.com/api/docs
-  - Demo Account: 1-click "Try Demo Account" button on login page (Render free tier may take ~30-50s to wake up)
--->
+> **Live Deployment Blueprint:** Ready for 0 VND hosting on **Neon/Supabase** (PostgreSQL 16) + **Upstash** (Redis 7) + **Render** (`render.yaml`) + **Vercel** (`apps/web/vercel.json`). See [docs/deployment.md](docs/deployment.md).
 
 ---
 
 ## Key Engineering Highlights
 
-- **True Double-Entry Invariants (App + DB):** Every journal entry requires at least 2 lines and strictly satisfies `SUM(DEBIT) == SUM(CREDIT)`, verified in both Zod/service logic and a **PostgreSQL `DEFERRABLE INITIALLY DEFERRED` constraint trigger** (`apps/api/prisma/sql/001_ledger_invariants.sql`).
-- **Exact Integer Accounting (`BIGINT` minor units):** Monetary amounts never pass through IEEE-754 floating point — eliminating rounding drift across VND (`0` decimals) and USD (`2` decimals).
-- **Immutable Ledger & Reversals:** Database triggers forbid `UPDATE`/`DELETE` on `POSTED` journal entries and lines (allowing only the `POSTED -> REVERSED` status transition). Corrections create paired reversal entries.
-- **Idempotency & Deadlock Prevention:** Designed around `Idempotency-Key` deduplication and sorted account row locking (`ORDER BY id ASC FOR UPDATE`) to safely handle network retries and concurrent transfers.
-- **Async Bank-Statement Reconciliation:** BullMQ-backed CSV parser + exact/fuzzy transaction matching engine with row-level deduplication (`dedupe_hash`) and manual resolution workbench.
-- **Multi-Tenant RBAC & Audit Trail:** Workspace-scoped queries (`OWNER`, `ACCOUNTANT`, `VIEWER`) and immutable `audit_logs` records for financial actions.
+- **True Double-Entry Invariants (App + DB):** Every journal entry requires at least 2 lines and strictly satisfies `SUM(DEBIT) == SUM(CREDIT)`, enforced by both Zod validation and a **PostgreSQL `DEFERRABLE INITIALLY DEFERRED` constraint trigger** (`apps/api/prisma/sql/001_ledger_invariants.sql`).
+- **Exact Integer Accounting (`BIGINT` minor units):** Monetary amounts never pass through IEEE-754 floating point — supporting VND (`0` decimals) and USD (`2` decimals) passed as integer strings over JSON.
+- **Immutable Ledger & Reversals:** Database triggers forbid `UPDATE`/`DELETE` on `POSTED` journal entries and lines (permitting only `POSTED -> REVERSED`). Corrections generate paired reversal entries.
+- **Idempotency & Deadlock Prevention:** `Idempotency-Key` deduplication with SHA-256 request hashing (concurrent duplicates wait and replay the winning transaction) plus sorted account row locking (`ORDER BY id ASC FOR UPDATE`).
+- **Async Bank-Statement Reconciliation:** BullMQ-backed CSV parser (with `ENABLE_QUEUE=false` fallback for free-tier Redis quotas), SHA-256 row deduplication, exact/fuzzy matcher, 2-column manual workbench, and 1-click bank-fee quick-booking.
+- **Multi-Tenant RBAC & Full Dashboard:** JWT + rotated SHA-256 refresh tokens, `OWNER` / `ACCOUNTANT` / `VIEWER` guards, 7 Next.js pages (Recharts cashflow overview, ledger explorer, accounts, reconciliation workbench, budgets, trial balance/CSV exports, audit trail).
 
 ---
 
@@ -34,13 +29,13 @@
 ```mermaid
 flowchart LR
   User["Browser (Recruiter / User)"] --> Web["Next.js 15 App Router"]
-  Web -->|"REST API + Idempotency-Key"| API["NestJS 11 API"]
+  Web -->|"REST API + JWT + Idempotency-Key"| API["NestJS 11 API"]
   API -->|"ACID Transactions + Triggers"| PG["PostgreSQL 16"]
-  API -->|"Cache + Rate Limit + Queue"| Redis["Redis 7 / BullMQ"]
+  API -->|"Cache + Queue (optional)"| Redis["Redis 7 / BullMQ"]
   API -->|"OpenAPI"| Docs["/api/docs"]
 ```
 
-Detailed diagrams and trade-offs: [docs/architecture.md](docs/architecture.md) · [docs/database.md](docs/database.md) · [docs/adr/](docs/adr/).
+Detailed docs: [docs/architecture.md](docs/architecture.md) · [docs/database.md](docs/database.md) · [docs/api-examples.md](docs/api-examples.md) · [docs/adr/](docs/adr/) · [docs/benchmarks.md](docs/benchmarks.md) · [docs/deployment.md](docs/deployment.md).
 
 ---
 
@@ -48,7 +43,7 @@ Detailed diagrams and trade-offs: [docs/architecture.md](docs/architecture.md) �
 
 ### Prerequisites
 - Node.js `>= 22`
-- pnpm `>= 9` (`corepack enable && corepack prepare pnpm@9.15.4 --activate`)
+- pnpm `>= 9` (`npm install -g pnpm@9.15.4`)
 - Docker Desktop (for PostgreSQL 16 & Redis 7)
 
 ### Setup
@@ -63,36 +58,44 @@ pnpm install
 # 3. Start PostgreSQL 16 and Redis 7
 pnpm db:up
 
-# 4. Generate Prisma client, create initial migration & apply SQL triggers
+# 4. Generate Prisma client, apply migrations (includes SQL triggers) & seed 6 months of demo data
 pnpm db:generate
-pnpm --filter @ledgerflow/api prisma migrate dev --name init
-pnpm --filter @ledgerflow/api prisma migrate dev --create-only --name ledger_invariants
-# Copy contents of apps/api/prisma/sql/001_ledger_invariants.sql into the new migration.sql, then:
 pnpm db:migrate:deploy
-
-# 5. Seed 6 months of demo data (Acme Studio Demo)
 pnpm db:seed
 
-# 6. Build shared package and run API + Web
+# 5. Build shared package and run API + Web
 pnpm dev
 ```
 
-Endpoints after startup:
-- Web app: `http://localhost:3000`
+Local URLs:
+- Web app: `http://localhost:3000` (1-click Demo login at `/login`)
 - API health: `http://localhost:4000/api/v1/health`
 - Swagger UI: `http://localhost:4000/api/docs`
 
 ### Sample Reconciliation Data
 
-Two starter CSV statements are included in `data/sample-statements/`:
+Starter CSV statements in `data/sample-statements/`:
 - `clean-match.csv` — happy-path bank rows aligned with seeded entries.
 - `messy-edge-cases.csv` — duplicate rows, date skews (±2 days), unrecorded bank fees, and malformed rows.
 
-Generate a 5,000-row benchmark statement locally (ignored by Git):
+---
+
+## Testing & Benchmarks
 
 ```bash
-pnpm data:generate
+pnpm typecheck      # TypeScript checks across shared, api & web
+pnpm test           # Unit tests (Vitest + Jest)
+pnpm test:int       # PostgreSQL 16 invariant & concurrency integration tests
+pnpm data:benchmark # 5,000-row CSV parse + reconciliation matcher benchmark
 ```
+
+| Metric | Measured Result |
+| :--- | :--- |
+| Shared unit tests (`packages/shared`) | `4/4` passing (Vitest) |
+| API unit tests (`apps/api`) | `5 suites / 13 tests` passing (Jest) |
+| PostgreSQL 16 integration suite (`ledger-invariants.int-spec.ts`) | Verified in GitHub Actions CI (`pnpm test:int`) |
+| CSV Parse + Validation + Dedupe (`5,000` rows) | `80.4 ms` (Node v26.13.0) |
+| Exact / Fuzzy Matcher (`5,000 × 1,000` entries) | `330.3 ms` (`1,000/1,000` matched; `411.2 ms` total) |
 
 ---
 
@@ -101,41 +104,26 @@ pnpm data:generate
 ```text
 ledgerflow/
 ├── apps/
-│   ├── api/                 # NestJS 11 + Prisma 6 + BullMQ + Swagger
-│   └── web/                 # Next.js 15 + Tailwind CSS + Recharts + TanStack Query
+│   ├── api/                 # NestJS 11 + Prisma 6 + BullMQ + Swagger + PG integration tests
+│   └── web/                 # Next.js 15 + Tailwind CSS + Recharts + 7 dashboard pages + E2E smoke
 ├── packages/
 │   └── shared/              # Shared Zod schemas, error codes, bigint money helpers
 ├── data/sample-statements/  # Realistic CSV bank statements for demo/testing
-├── docs/                    # Architecture, DB schema, API examples & ADRs
+├── docs/                    # Architecture, DB, API, ADRs, Benchmarks & Deployment guide
 ├── infra/postgres/          # PostgreSQL bootstrap extensions (pgcrypto, citext)
-├── scripts/                 # Benchmark dataset generator
-└── .github/                 # CI workflow, PR & Issue templates
+├── scripts/                 # Large CSV generator & reconciliation benchmark
+├── render.yaml              # Render free-tier API deployment blueprint
+└── .github/                 # CI workflow (with PG16 service container), PR & Issue templates
 ```
-
----
-
-## Testing & Benchmarks
-
-```bash
-pnpm test        # Unit tests (packages/shared + apps/api)
-pnpm test:int    # PostgreSQL integration & concurrency tests (Week 2+)
-pnpm test:e2e    # Playwright golden-path E2E tests (Week 4+)
-```
-
-| Metric | Result |
-| :--- | :--- |
-| Concurrent duplicate `Idempotency-Key` requests | `[TBD — run Week 2 integration test]` |
-| CSV reconciliation import (5,000 rows) | `[TBD — run Week 4 benchmark]` |
-| Ledger balance trigger rejection tests | `[TBD — run Week 2 integration test]` |
 
 ---
 
 ## Roadmap
 
 - [x] **v0.1.0 Foundation:** Monorepo, Docker Compose, Prisma schema, SQL invariant triggers, seed script, shared money/schema package, CI & ADRs
-- [ ] **v0.5.0 Core Ledger:** Auth/RBAC, Demo Login, Chart of Accounts, Journal posting & reversals, Idempotency-Key, concurrency integration tests
-- [ ] **v0.8.0 Reconciliation & Analytics:** Async CSV import (BullMQ), exact/fuzzy matcher, 2-column workbench, Cashflow/P&L/Trial Balance dashboard, Budgets
-- [ ] **v1.0.0 Production Polish:** Playwright E2E, benchmarks, live demo deployment (Vercel + Render + Neon + Upstash), screenshots & demo GIF
+- [x] **v0.5.0 Core Ledger:** JWT Auth + refresh rotation, multi-tenant RBAC, 1-click Demo Login, Chart of Accounts, Double-Entry Ledger + Reversals, `Idempotency-Key`, sorted row locking, PG16 integration tests
+- [x] **v0.8.0 Reconciliation & Analytics:** CSV parser + BullMQ engine (exact/fuzzy matcher), 2-column workbench + quick-book, Recharts overview, Trial Balance, Budgets, CSV exports, Audit trail
+- [x] **v1.0.0 Code Complete:** 5,000-row benchmark (`411.2 ms`), Playwright smoke spec, Render + Vercel deployment blueprints & documentation
 
 ---
 

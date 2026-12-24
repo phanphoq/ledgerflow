@@ -30,7 +30,8 @@
     "db:migrate:deploy": "pnpm --filter @ledgerflow/api prisma:deploy",
     "db:seed": "pnpm --filter @ledgerflow/api prisma:seed",
     "db:studio": "pnpm --filter @ledgerflow/api prisma:studio",
-    "data:generate": "node scripts/generate-large-statement.mjs"
+    "data:generate": "node scripts/generate-large-statement.mjs",
+    "data:benchmark": "node scripts/benchmark-reconciliation.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.6.1",

@@ -80,5 +80,8 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: PostgreSQL 16 integration & concurrency tests
+        run: pnpm test:int
+
       - name: Build API and Web
         run: pnpm build
