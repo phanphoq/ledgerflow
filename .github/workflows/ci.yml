@@ -55,7 +55,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          # Re-enable cache: pnpm after generating and committing pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
@@ -64,7 +64,7 @@ jobs:
         run: pnpm db:generate
 
       - name: Enable PostgreSQL extensions
-        run: psql "$DATABASE_URL" -f infra/postgres/init.sql
+        run: psql "${DATABASE_URL%%\?*}" -f infra/postgres/init.sql
 
       - name: Run database migrations (if present)
         run: |
