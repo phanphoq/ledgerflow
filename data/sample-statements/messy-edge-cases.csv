@@ -1,0 +1,7 @@
+transaction_date,description,reference_code,amount_minor,currency
+2026-07-06,CK goi SaaS thang 7 (lech +1 ngay),SAAS-202607,85000000,VND
+2026-07-06,CK goi SaaS thang 7 (lech +1 ngay),SAAS-202607,85000000,VND
+2026-07-14,Thanh toan AWS - khong ghi ref,,-9500000,VND
+2026-07-28,Phi SMS banking chua ghi so,SMS-FEE-202607,-55000,VND
+2026-07-29,Hoan tien khach hang thu cong,REFUND-001,-1500000,VND
+bad-date,Dong loi dinh dang so tien,ERR-ROW,abc,VND

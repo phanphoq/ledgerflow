@@ -1,0 +1,365 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// Enums
+// ==========================================
+
+enum WorkspaceRole {
+  OWNER
+  ACCOUNTANT
+  VIEWER
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+enum EntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum IdempotencyStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum StatementStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum StatementLineStatus {
+  UNMATCHED
+  SUGGESTED
+  MATCHED
+  IGNORED
+}
+
+enum MatchType {
+  EXACT
+  FUZZY
+  MANUAL
+}
+
+enum BudgetPeriod {
+  MONTHLY
+  QUARTERLY
+}
+
+// ==========================================
+// Identity & Multi-tenant Workspaces
+// ==========================================
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique @db.Citext
+  fullName     String   @map("full_name") @db.VarChar(120)
+  passwordHash String   @map("password_hash")
+  isDemo       Boolean  @default(false) @map("is_demo")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships      WorkspaceMember[]
+  refreshTokens    RefreshToken[]
+  createdEntries   JournalEntry[]        @relation("EntryCreator")
+  uploadedFiles    BankStatement[]       @relation("StatementUploader")
+  confirmedMatches ReconciliationMatch[] @relation("MatchConfirmer")
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Workspace {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String   @db.VarChar(120)
+  slug         String   @unique @db.VarChar(100)
+  baseCurrency String   @default("VND") @map("base_currency") @db.Char(3)
+  isDemo       Boolean  @default(false) @map("is_demo")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  members         WorkspaceMember[]
+  accounts        Account[]
+  journalEntries  JournalEntry[]
+  idempotencyKeys IdempotencyKey[]
+  bankStatements  BankStatement[]
+  budgets         Budget[]
+  auditLogs       AuditLog[]
+  dailyBalances   DailyAccountBalance[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  role        WorkspaceRole @default(VIEWER)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+// ==========================================
+// Chart of Accounts & Double-Entry Ledger
+// ==========================================
+
+model Account {
+  id                  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId         String      @map("workspace_id") @db.Uuid
+  code                String      @db.VarChar(20)
+  name                String      @db.VarChar(120)
+  type                AccountType
+  currency            String      @default("VND") @db.Char(3)
+  description         String?     @db.VarChar(255)
+  // Signed balance stored in integer minor units (e.g. VND dong, USD cents)
+  cachedBalanceMinor  BigInt      @default(0) @map("cached_balance_minor")
+  isActive            Boolean     @default(true) @map("is_active")
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace     Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  journalLines  JournalLine[]
+  budgets       Budget[]
+  dailyBalances DailyAccountBalance[]
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, type])
+  @@map("accounts")
+}
+
+model JournalEntry {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String        @map("workspace_id") @db.Uuid
+  entryNumber   String        @map("entry_number") @db.VarChar(40)
+  entryDate     DateTime      @map("entry_date") @db.Date
+  description   String        @db.VarChar(255)
+  referenceCode String?       @map("reference_code") @db.VarChar(80)
+  currency      String        @default("VND") @db.Char(3)
+  status        JournalStatus @default(DRAFT)
+  reversalOfId  String?       @unique @map("reversal_of_id") @db.Uuid
+  createdById   String        @map("created_by_id") @db.Uuid
+  postedAt      DateTime?     @map("posted_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy           User                 @relation("EntryCreator", fields: [createdById], references: [id])
+  reversalOf          JournalEntry?        @relation("EntryReversal", fields: [reversalOfId], references: [id])
+  reversedBy          JournalEntry?        @relation("EntryReversal")
+  lines               JournalLine[]
+  reconciliationMatch ReconciliationMatch?
+
+  @@unique([workspaceId, entryNumber])
+  @@index([workspaceId, entryDate(sort: Desc)])
+  @@index([workspaceId, status])
+  @@index([workspaceId, referenceCode])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entryId     String         @map("entry_id") @db.Uuid
+  accountId   String         @map("account_id") @db.Uuid
+  direction   EntryDirection
+  // Always positive integer minor units; CHECK (amount_minor > 0) enforced via SQL migration
+  amountMinor BigInt         @map("amount_minor")
+  currency    String         @default("VND") @db.Char(3)
+  memo        String?        @db.VarChar(255)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([entryId])
+  @@index([accountId])
+  @@map("journal_lines")
+}
+
+model IdempotencyKey {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String            @map("workspace_id") @db.Uuid
+  key            String            @db.VarChar(128)
+  requestHash    String            @map("request_hash") @db.Char(64)
+  status         IdempotencyStatus @default(PROCESSING)
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  expiresAt      DateTime          @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+// ==========================================
+// Bank Statement Import & Reconciliation
+// ==========================================
+
+model BankStatement {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String          @map("workspace_id") @db.Uuid
+  uploadedById    String          @map("uploaded_by_id") @db.Uuid
+  fileName        String          @map("file_name") @db.VarChar(255)
+  storageKey      String          @map("storage_key") @db.VarChar(255)
+  status          StatementStatus @default(PENDING)
+  totalRows       Int             @default(0) @map("total_rows")
+  parsedRows      Int             @default(0) @map("parsed_rows")
+  skippedRows     Int             @default(0) @map("skipped_rows")
+  matchedRows     Int             @default(0) @map("matched_rows")
+  errorSummary    Json?           @map("error_summary")
+  processingMs    Int?            @map("processing_ms")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedBy User                @relation("StatementUploader", fields: [uploadedById], references: [id])
+  lines      BankStatementLine[]
+
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@map("bank_statements")
+}
+
+model BankStatementLine {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  statementId     String              @map("statement_id") @db.Uuid
+  rowNumber       Int                 @map("row_number")
+  transactionDate DateTime            @map("transaction_date") @db.Date
+  description     String              @db.VarChar(255)
+  referenceCode   String?             @map("reference_code") @db.VarChar(80)
+  // Positive = inflow (deposit), negative = outflow (withdrawal)
+  amountMinor     BigInt              @map("amount_minor")
+  currency        String              @default("VND") @db.Char(3)
+  dedupeHash      String              @map("dedupe_hash") @db.Char(64)
+  status          StatementLineStatus @default(UNMATCHED)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  statement BankStatement        @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  match     ReconciliationMatch?
+
+  @@unique([statementId, dedupeHash])
+  @@index([statementId, status])
+  @@index([transactionDate])
+  @@map("bank_statement_lines")
+}
+
+model ReconciliationMatch {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  statementLineId String    @unique @map("statement_line_id") @db.Uuid
+  entryId         String    @unique @map("entry_id") @db.Uuid
+  matchType       MatchType @map("match_type")
+  confidence      Decimal   @db.Decimal(5, 2)
+  confirmedById   String?   @map("confirmed_by_id") @db.Uuid
+  confirmedAt     DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  notes           String?   @db.VarChar(255)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  statementLine BankStatementLine @relation(fields: [statementLineId], references: [id], onDelete: Cascade)
+  entry         JournalEntry      @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  confirmedBy   User?             @relation("MatchConfirmer", fields: [confirmedById], references: [id])
+
+  @@map("reconciliation_matches")
+}
+
+// ==========================================
+// Budgets, Analytics Rollup & Audit Logs
+// ==========================================
+
+model Budget {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId        String       @map("workspace_id") @db.Uuid
+  accountId          String       @map("account_id") @db.Uuid
+  period             BudgetPeriod @default(MONTHLY)
+  periodStart        DateTime     @map("period_start") @db.Date
+  limitAmountMinor   BigInt       @map("limit_amount_minor")
+  alertThresholdPct  Int          @default(80) @map("alert_threshold_pct")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, accountId, period, periodStart])
+  @@map("budgets")
+}
+
+model DailyAccountBalance {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String   @map("workspace_id") @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  balanceDate      DateTime @map("balance_date") @db.Date
+  debitTotalMinor  BigInt   @default(0) @map("debit_total_minor")
+  creditTotalMinor BigInt   @default(0) @map("credit_total_minor")
+  netChangeMinor   BigInt   @default(0) @map("net_change_minor")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, accountId, balanceDate])
+  @@index([workspaceId, balanceDate])
+  @@map("daily_account_balances")
+}
+
+model AuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  actorId     String?  @map("actor_id") @db.Uuid
+  action      String   @db.VarChar(80)
+  entityType  String   @map("entity_type") @db.VarChar(60)
+  entityId    String   @map("entity_id") @db.VarChar(80)
+  metadata    Json?
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([workspaceId, entityType, entityId])
+  @@map("audit_logs")
+}

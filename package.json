@@ -1,0 +1,48 @@
+{
+  "name": "ledgerflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Double-entry FinTech ledger, bank-statement reconciliation, and real-time financial analytics platform",
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "build:shared": "pnpm --filter @ledgerflow/shared build",
+    "build": "pnpm build:shared && pnpm --filter @ledgerflow/api build && pnpm --filter @ledgerflow/web build",
+    "dev": "pnpm build:shared && pnpm --parallel --filter @ledgerflow/api --filter @ledgerflow/web dev",
+    "dev:api": "pnpm build:shared && pnpm --filter @ledgerflow/api dev",
+    "dev:web": "pnpm build:shared && pnpm --filter @ledgerflow/web dev",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm build:shared && pnpm -r --if-present typecheck",
+    "test": "pnpm build:shared && pnpm -r --if-present test",
+    "test:int": "pnpm build:shared && pnpm --filter @ledgerflow/api test:int",
+    "test:e2e": "pnpm --filter @ledgerflow/web test:e2e",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}\"",
+    "db:up": "docker compose up -d postgres redis",
+    "db:up:tools": "docker compose --profile tools up -d",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d postgres redis",
+    "db:generate": "pnpm --filter @ledgerflow/api prisma:generate",
+    "db:migrate": "pnpm --filter @ledgerflow/api prisma:migrate",
+    "db:migrate:deploy": "pnpm --filter @ledgerflow/api prisma:deploy",
+    "db:seed": "pnpm --filter @ledgerflow/api prisma:seed",
+    "db:studio": "pnpm --filter @ledgerflow/api prisma:studio",
+    "data:generate": "node scripts/generate-large-statement.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.6.1",
+    "@commitlint/config-conventional": "^19.6.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.4.1",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  }
+}

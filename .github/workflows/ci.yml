@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Build, Typecheck & Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ledgerflow
+          POSTGRES_PASSWORD: ledgerflow_test_password
+          POSTGRES_DB: ledgerflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://ledgerflow:ledgerflow_test_password@localhost:5432/ledgerflow_test?schema=public
+      DIRECT_URL: postgresql://ledgerflow:ledgerflow_test_password@localhost:5432/ledgerflow_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-access-secret-placeholder-min-32-characters
+      JWT_REFRESH_SECRET: ci-refresh-secret-placeholder-min-32-characters
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Enable PostgreSQL extensions
+        run: psql "$DATABASE_URL" -f infra/postgres/init.sql
+
+      - name: Run database migrations (if present)
+        run: |
+          if [ -d "apps/api/prisma/migrations" ]; then
+            pnpm db:migrate:deploy
+          else
+            echo "No Prisma migrations committed yet; validating schema syntax."
+            pnpm --filter @ledgerflow/api prisma validate
+          fi
+
+      - name: Build shared package
+        run: pnpm build:shared
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build API and Web
+        run: pnpm build

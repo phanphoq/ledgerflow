@@ -1,0 +1,8 @@
+transaction_date,description,reference_code,amount_minor,currency
+2026-07-05,Thu doanh thu goi SaaS thang 07,SAAS-202607,85000000,VND
+2026-07-12,Thanh toan hop dong tu van ky thuat,INV-202607-02,34000000,VND
+2026-07-15,Thanh toan hoa don AWS & SaaS tools,AWS-202607,-9500000,VND
+2026-07-18,Chi phi quang cao & Marketing,MKT-202607,-19000000,VND
+2026-07-20,Thue van phong coworking,RENT-202607,-12000000,VND
+2026-07-25,Chi tra luong doi ngu thang 07,PAY-202607,-62000000,VND
+2026-07-27,Phi chuyen khoan Vietcombank,FEE-202607,-220000,VND
