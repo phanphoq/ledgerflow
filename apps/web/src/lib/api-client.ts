@@ -1,6 +1,6 @@
 import { AuthTokenResponse } from '@ledgerflow/shared';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
 const ACCESS_TOKEN_KEY = 'ledgerflow_access_token';
 const REFRESH_TOKEN_KEY = 'ledgerflow_refresh_token';
@@ -27,13 +27,21 @@ export function clearTokens() {
   localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
+export function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `lf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { idempotencyKey?: string } = {},
 ): Promise<T> {
   const token = getAccessToken();
   const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (!isFormData && !headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
@@ -54,4 +62,21 @@ export async function apiRequest<T>(
   }
 
   return (await res.json()) as T;
+}
+
+export async function downloadAuthenticatedCsv(path: string, fileName: string): Promise<void> {
+  const token = getAccessToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Export failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
 }

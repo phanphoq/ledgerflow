@@ -69,8 +69,42 @@ export const refreshTokenSchema = z.object({
   refreshToken: z.string().min(10, 'Refresh token is required'),
 });
 
+export const updateAccountSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  description: z.string().trim().max(255).optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const reverseEntrySchema = z.object({
+  reason: z.string().trim().min(3).max(255),
+});
+
+export const createBudgetSchema = z.object({
+  accountId: z.string().uuid(),
+  period: z.enum(['MONTHLY', 'QUARTERLY']).default('MONTHLY'),
+  periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use ISO date YYYY-MM-DD'),
+  limitAmountMinor: positiveMinorAmountSchema,
+  alertThresholdPct: z.number().int().min(1).max(100).default(80),
+});
+
+export const confirmMatchSchema = z.object({
+  entryId: z.string().uuid(),
+  notes: z.string().trim().max(255).optional(),
+});
+
+export const quickBookStatementLineSchema = z.object({
+  offsetAccountId: z.string().uuid(),
+  bankAccountId: z.string().uuid(),
+  description: z.string().trim().min(3).max(255).optional(),
+});
+
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
+export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
 export type CreateJournalEntryInput = z.infer<typeof createJournalEntrySchema>;
+export type ReverseEntryInput = z.infer<typeof reverseEntrySchema>;
+export type CreateBudgetInput = z.infer<typeof createBudgetSchema>;
+export type ConfirmMatchInput = z.infer<typeof confirmMatchSchema>;
+export type QuickBookStatementLineInput = z.infer<typeof quickBookStatementLineSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;

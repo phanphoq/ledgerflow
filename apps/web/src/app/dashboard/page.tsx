@@ -1,122 +1,170 @@
 'use client';
 
-import { AuthUserProfile } from '@ledgerflow/shared';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { apiRequest, clearTokens, getAccessToken, getRefreshToken } from '@/lib/api-client';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { DashboardShell } from '@/components/DashboardShell';
+import { apiRequest } from '@/lib/api-client';
+import { formatMoney } from '@/lib/format';
+import { useWorkspaceSession } from '@/lib/use-session';
 
-const upcomingModules = [
-  { name: 'Chart of Accounts & Ledger', milestone: 'Week 2 (v0.5.0)' },
-  { name: 'CSV Reconciliation Workbench', milestone: 'Week 3 (v0.8.0)' },
-  { name: 'Cashflow, P&L & Trial Balance', milestone: 'Week 3 (v0.8.0)' },
-];
+interface OverviewResponse {
+  kpis: {
+    cashBalanceMinor: string;
+    totalRevenueMinor: string;
+    totalExpenseMinor: string;
+    netIncomeMinor: string;
+    unmatchedBankLines: number;
+  };
+  monthlyCashflow: Array<{
+    month: string;
+    revenueMinor: string;
+    expenseMinor: string;
+    netMinor: string;
+  }>;
+  expenseBreakdown: Array<{
+    code: string;
+    name: string;
+    amountMinor: string;
+  }>;
+}
 
 export default function DashboardPage() {
-  const router = useRouter();
-  const [profile, setProfile] = useState<AuthUserProfile | null>(null);
+  const { profile, workspace, loading } = useWorkspaceSession();
+  const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getAccessToken()) {
-      router.replace('/login');
-      return;
-    }
+    if (!workspace) return;
+    apiRequest<OverviewResponse>(`/workspaces/${workspace.id}/analytics/overview`)
+      .then(setData)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Không tải được dữ liệu'));
+  }, [workspace]);
 
-    apiRequest<AuthUserProfile>('/auth/me')
-      .then(setProfile)
-      .catch(() => {
-        clearTokens();
-        setError('Phiên đăng nhập đã hết hạn.');
-        router.replace('/login');
-      });
-  }, [router]);
-
-  async function handleLogout() {
-    const refreshToken = getRefreshToken();
-    if (refreshToken) {
-      await apiRequest('/auth/logout', {
-        method: 'POST',
-        body: JSON.stringify({ refreshToken }),
-      }).catch(() => undefined);
-    }
-    clearTokens();
-    router.push('/login');
-  }
-
-  if (!profile) {
+  if (loading || !profile || !workspace) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-4xl items-center justify-center px-6 text-slate-400">
-        {error ?? 'Đang tải thông tin workspace...'}
+      <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">
+        Đang tải workspace...
       </main>
     );
   }
 
-  const activeWorkspace = profile.workspaces[0];
+  const chartRows =
+    data?.monthlyCashflow.map((m) => ({
+      month: m.month,
+      revenue: Number(BigInt(m.revenueMinor)) / 1_000_000,
+      expense: Number(BigInt(m.expenseMinor)) / 1_000_000,
+    })) ?? [];
+
+  const totalExpenseNum = data ? Number(BigInt(data.kpis.totalExpenseMinor)) : 0;
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-6">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-emerald-400">
-            {activeWorkspace?.name ?? 'LedgerFlow'}
-            {activeWorkspace?.isDemo ? ' · Demo Sandbox' : ''}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-white">Xin chào, {profile.fullName}</h1>
-          <p className="text-sm text-slate-400">
-            {profile.email} · Vai trò:{' '}
-            <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-emerald-300">
-              {activeWorkspace?.role ?? 'VIEWER'}
-            </span>
-          </p>
+    <DashboardShell
+      profile={profile}
+      workspace={workspace}
+      title="Tổng quan tài chính"
+      subtitle="Phân tích dòng tiền, doanh thu và chi phí thời gian thực từ sổ cái kép."
+    >
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
         </div>
+      )}
 
-        <button
-          type="button"
-          onClick={() => void handleLogout()}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-800"
-        >
-          Đăng xuất
-        </button>
-      </header>
-
-      <section className="mt-8 grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-          <p className="text-xs text-slate-400">Workspace</p>
-          <p className="mt-2 text-lg font-semibold text-white">{activeWorkspace?.name ?? '—'}</p>
-        </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-          <p className="text-xs text-slate-400">Tiền tệ cơ sở</p>
-          <p className="mt-2 text-lg font-semibold text-white">
-            {activeWorkspace?.baseCurrency ?? 'VND'}
+          <p className="text-xs text-slate-400">Số dư tiền &amp; ngân hàng</p>
+          <p className="mt-2 text-xl font-bold text-white">
+            {data ? formatMoney(data.kpis.cashBalanceMinor, workspace.baseCurrency) : '—'}
           </p>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-          <p className="text-xs text-slate-400">Số workspace truy cập</p>
-          <p className="mt-2 text-lg font-semibold text-white">{profile.workspaces.length}</p>
+          <p className="text-xs text-slate-400">Tổng doanh thu (Posted)</p>
+          <p className="mt-2 text-xl font-bold text-emerald-400">
+            {data ? formatMoney(data.kpis.totalRevenueMinor, workspace.baseCurrency) : '—'}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+          <p className="text-xs text-slate-400">Tổng chi phí (Posted)</p>
+          <p className="mt-2 text-xl font-bold text-rose-400">
+            {data ? formatMoney(data.kpis.totalExpenseMinor, workspace.baseCurrency) : '—'}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+          <p className="text-xs text-slate-400">Dòng sao kê chờ đối soát</p>
+          <p className="mt-2 text-xl font-bold text-amber-300">
+            {data ? data.kpis.unmatchedBankLines : '—'}
+          </p>
+          <Link href="/dashboard/reconcile" className="mt-1 inline-block text-xs text-emerald-400 hover:underline">
+            Mở bàn đối soát →
+          </Link>
         </div>
       </section>
 
-      <section className="mt-8">
-        <h2 className="text-base font-semibold text-white">Các module tiếp theo</h2>
-        <div className="mt-3 grid gap-4 sm:grid-cols-3">
-          {upcomingModules.map((mod) => (
-            <div
-              key={mod.name}
-              className="rounded-xl border border-dashed border-slate-700 bg-slate-900/40 p-4"
-            >
-              <p className="text-sm font-medium text-slate-200">{mod.name}</p>
-              <p className="mt-1 text-xs text-slate-500">{mod.milestone}</p>
-            </div>
-          ))}
+      <section className="mt-6 grid gap-6 lg:grid-cols-3">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 lg:col-span-2">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-white">Doanh thu vs Chi phí (6 tháng)</h2>
+            <span className="text-xs text-slate-500">Đơn vị: triệu VND</span>
+          </div>
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartRows}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="month" stroke="#94a3b8" fontSize={12} />
+                <YAxis stroke="#94a3b8" fontSize={12} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#0f172a',
+                    borderColor: '#334155',
+                    borderRadius: '0.5rem',
+                    fontSize: '12px',
+                  }}
+                />
+                <Bar dataKey="revenue" name="Doanh thu" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="expense" name="Chi phí" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+          <h2 className="mb-4 text-sm font-semibold text-white">Cơ cấu chi phí</h2>
+          <div className="space-y-3">
+            {data?.expenseBreakdown.map((item) => {
+              const pct =
+                totalExpenseNum > 0
+                  ? Math.round((Number(BigInt(item.amountMinor)) / totalExpenseNum) * 100)
+                  : 0;
+              return (
+                <div key={item.code}>
+                  <div className="flex justify-between text-xs">
+                    <span className="truncate text-slate-300">{item.name}</span>
+                    <span className="font-medium text-white">{pct}%</span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {formatMoney(item.amountMinor, workspace.baseCurrency)}
+                  </p>
+                </div>
+              );
+            })}
+            {data && data.expenseBreakdown.length === 0 && (
+              <p className="text-xs text-slate-500">Chưa có dữ liệu chi phí.</p>
+            )}
+          </div>
         </div>
       </section>
-
-      <div className="mt-8 text-xs text-slate-500">
-        <Link href="/" className="hover:text-emerald-400">
-          ← Về trang giới thiệu
-        </Link>
-      </div>
-    </main>
+    </DashboardShell>
   );
 }
