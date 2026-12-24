@@ -52,5 +52,50 @@ export const createJournalEntrySchema = z
     }
   });
 
+export const registerSchema = z.object({
+  email: z.string().trim().email().max(160),
+  fullName: z.string().trim().min(2).max(120),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  workspaceName: z.string().trim().min(2).max(120).optional(),
+  baseCurrency: supportedCurrencySchema.default('VND'),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1, 'Password is required'),
+});
+
+export const refreshTokenSchema = z.object({
+  refreshToken: z.string().min(10, 'Refresh token is required'),
+});
+
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
 export type CreateJournalEntryInput = z.infer<typeof createJournalEntrySchema>;
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
+export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
+
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  baseCurrency: 'VND' | 'USD';
+  isDemo: boolean;
+  role: WorkspaceRole;
+}
+
+export interface AuthUserProfile {
+  id: string;
+  email: string;
+  fullName: string;
+  isDemo: boolean;
+  workspaces: WorkspaceSummary[];
+}
+
+export interface AuthTokenResponse {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: string;
+  user: AuthUserProfile;
+}

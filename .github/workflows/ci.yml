@@ -55,10 +55,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          # Re-enable cache: pnpm after generating and committing pnpm-lock.yaml
+          cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma client
         run: pnpm db:generate
@@ -66,14 +66,10 @@ jobs:
       - name: Enable PostgreSQL extensions
         run: psql "${DATABASE_URL%%\?*}" -f infra/postgres/init.sql
 
-      - name: Run database migrations (if present)
+      - name: Run database migrations and seed
         run: |
-          if [ -d "apps/api/prisma/migrations" ]; then
-            pnpm db:migrate:deploy
-          else
-            echo "No Prisma migrations committed yet; validating schema syntax."
-            pnpm --filter @ledgerflow/api prisma validate
-          fi
+          pnpm db:migrate:deploy
+          pnpm db:seed
 
       - name: Build shared package
         run: pnpm build:shared
