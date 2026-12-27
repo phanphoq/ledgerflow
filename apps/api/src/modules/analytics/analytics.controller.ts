@@ -1,4 +1,4 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/auth.decorators';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -24,5 +24,16 @@ export class AnalyticsController {
   @ApiOperation({ summary: 'Verify global ledger balance (SUM DEBIT == SUM CREDIT)' })
   trialBalance(@Param('workspaceId') workspaceId: string) {
     return this.analyticsService.getTrialBalance(workspaceId);
+  }
+
+  @Get('pnl')
+  @Roles('VIEWER', 'ACCOUNTANT', 'OWNER')
+  @ApiOperation({ summary: 'Profit & Loss summary over an optional date range' })
+  pnl(
+    @Param('workspaceId') workspaceId: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.analyticsService.getProfitAndLoss(workspaceId, fromDate, toDate);
   }
 }

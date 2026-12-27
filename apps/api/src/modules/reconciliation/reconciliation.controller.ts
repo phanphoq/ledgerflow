@@ -11,12 +11,14 @@ import {
   Get,
   Param,
   Post,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CurrentUser, CurrentWorkspace, Roles } from '../auth/auth.decorators';
 import { AccessTokenPayload, WorkspaceContext } from '../auth/auth.types';
@@ -30,6 +32,20 @@ import { ReconciliationService } from './reconciliation.service';
 @Controller('workspaces/:workspaceId/reconciliation')
 export class ReconciliationController {
   constructor(private readonly reconciliationService: ReconciliationService) {}
+
+  @Get('sample.csv')
+  @Roles('VIEWER', 'ACCOUNTANT', 'OWNER')
+  @ApiOperation({ summary: 'Download a demo CSV matching current workspace entries + edge cases' })
+  async sampleCsv(
+    @Param('workspaceId') workspaceId: string,
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @Res() res: Response,
+  ) {
+    const csv = await this.reconciliationService.generateSampleCsv(workspaceId, ws.baseCurrency);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ledgerflow-sample-statement.csv"');
+    res.send(csv);
+  }
 
   @Get('statements')
   @Roles('VIEWER', 'ACCOUNTANT', 'OWNER')

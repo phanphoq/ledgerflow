@@ -595,6 +595,159 @@ export class LedgerService {
     };
   }
 
+  async postDraft(
+    workspaceId: string,
+    entryId: string,
+    actorId: string,
+  ): Promise<JournalEntryDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const entry = await tx.journalEntry.findFirst({
+        where: { id: entryId, workspaceId },
+        include: { lines: true },
+      });
+      if (!entry) {
+        throw new NotFoundException({
+          code: 'ENTRY_NOT_FOUND',
+          message: 'Journal entry not found in workspace',
+        });
+      }
+      if (entry.status !== 'DRAFT') {
+        throw new BadRequestException({
+          code: ErrorCodes.LEDGER_ENTRY_IMMUTABLE,
+          message: `Only DRAFT entries can be posted (current status: ${entry.status})`,
+        });
+      }
+      if (entry.lines.length < 2) {
+        throw new BadRequestException({
+          code: ErrorCodes.LEDGER_UNBALANCED_ENTRY,
+          message: 'Journal entry requires at least 2 lines before posting',
+        });
+      }
+
+      const net = entry.lines.reduce(
+        (acc, l) => (l.direction === EntryDirection.DEBIT ? acc + l.amountMinor : acc - l.amountMinor),
+        0n,
+      );
+      if (net !== 0n) {
+        throw new BadRequestException({
+          code: ErrorCodes.LEDGER_UNBALANCED_ENTRY,
+          message: 'Journal entry is unbalanced: SUM(DEBIT) must equal SUM(CREDIT)',
+        });
+      }
+
+      const sortedAccountIds = [...new Set(entry.lines.map((l) => l.accountId))].sort();
+      const lockedAccounts = await tx.$queryRaw<LockedAccountRow[]>`
+        SELECT id, type, currency, workspace_id, is_active
+        FROM accounts
+        WHERE id = ANY(${sortedAccountIds}::uuid[])
+        ORDER BY id ASC
+        FOR UPDATE
+      `;
+      const accountMap = new Map(lockedAccounts.map((a) => [a.id, a]));
+
+      for (const line of entry.lines) {
+        const account = accountMap.get(line.accountId);
+        if (!account || account.workspace_id !== workspaceId || !account.is_active) {
+          throw new BadRequestException({
+            code: 'ACCOUNT_INVALID',
+            message: 'Draft references an invalid or inactive account',
+          });
+        }
+        const delta = computeNormalDelta(account.type, line.direction, line.amountMinor);
+        await tx.account.update({
+          where: { id: account.id },
+          data: { cachedBalanceMinor: { increment: delta } },
+        });
+        await tx.dailyAccountBalance.upsert({
+          where: {
+            workspaceId_accountId_balanceDate: {
+              workspaceId,
+              accountId: account.id,
+              balanceDate: entry.entryDate,
+            },
+          },
+          create: {
+            workspaceId,
+            accountId: account.id,
+            balanceDate: entry.entryDate,
+            debitTotalMinor: line.direction === EntryDirection.DEBIT ? line.amountMinor : 0n,
+            creditTotalMinor: line.direction === EntryDirection.CREDIT ? line.amountMinor : 0n,
+            netChangeMinor: delta,
+          },
+          update: {
+            debitTotalMinor: {
+              increment: line.direction === EntryDirection.DEBIT ? line.amountMinor : 0n,
+            },
+            creditTotalMinor: {
+              increment: line.direction === EntryDirection.CREDIT ? line.amountMinor : 0n,
+            },
+            netChangeMinor: { increment: delta },
+          },
+        });
+      }
+
+      await tx.journalEntry.update({
+        where: { id: entry.id },
+        data: { status: 'POSTED', postedAt: new Date() },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          workspaceId,
+          actorId,
+          action: 'journal_entry.posted',
+          entityType: 'journal_entry',
+          entityId: entry.id,
+          metadata: { entryNumber: entry.entryNumber, fromDraft: true },
+        },
+      });
+
+      const full = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: entry.id },
+        include: ENTRY_INCLUDE,
+      });
+      return toEntryDto(full);
+    });
+  }
+
+  async deleteDraft(
+    workspaceId: string,
+    entryId: string,
+    actorId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    return this.prisma.$transaction(async (tx) => {
+      const entry = await tx.journalEntry.findFirst({
+        where: { id: entryId, workspaceId },
+      });
+      if (!entry) {
+        throw new NotFoundException({
+          code: 'ENTRY_NOT_FOUND',
+          message: 'Journal entry not found in workspace',
+        });
+      }
+      if (entry.status !== 'DRAFT') {
+        throw new BadRequestException({
+          code: ErrorCodes.LEDGER_ENTRY_IMMUTABLE,
+          message: 'Only DRAFT entries can be deleted; use reversal for POSTED entries',
+        });
+      }
+
+      await tx.journalEntry.delete({ where: { id: entry.id } });
+      await tx.auditLog.create({
+        data: {
+          workspaceId,
+          actorId,
+          action: 'journal_entry.draft_deleted',
+          entityType: 'journal_entry',
+          entityId: entry.id,
+          metadata: { entryNumber: entry.entryNumber },
+        },
+      });
+
+      return { deleted: true, id: entry.id };
+    });
+  }
+
   async getEntry(workspaceId: string, entryId: string): Promise<JournalEntryDto> {
     const entry = await this.prisma.journalEntry.findFirst({
       where: { id: entryId, workspaceId },

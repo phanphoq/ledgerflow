@@ -108,6 +108,52 @@ export class ReconciliationService implements OnModuleInit, OnModuleDestroy {
     return this.getStatement(workspaceId, statement.id);
   }
 
+  async generateSampleCsv(workspaceId: string, baseCurrency: string): Promise<string> {
+    const entries = await this.prisma.journalEntry.findMany({
+      where: { workspaceId, status: 'POSTED', reconciliationMatch: null },
+      include: {
+        lines: { include: { account: { select: { code: true, type: true } } } },
+      },
+      orderBy: { entryDate: 'desc' },
+      take: 6,
+    });
+
+    const header = 'transaction_date,description,reference_code,amount_minor,currency';
+    const rows: string[] = [header];
+
+    let idx = 0;
+    for (const entry of entries) {
+      let bankImpact = 0n;
+      for (const line of entry.lines) {
+        if (line.account.type === 'ASSET' && line.account.code.startsWith('11')) {
+          bankImpact += line.direction === 'DEBIT' ? line.amountMinor : -line.amountMinor;
+        }
+      }
+      if (bankImpact === 0n) continue;
+
+      const d = new Date(entry.entryDate.getTime());
+      if (idx === 1) {
+        // Shift +1 day to demonstrate FUZZY matching
+        d.setUTCDate(d.getUTCDate() + 1);
+      }
+      const dateStr = d.toISOString().slice(0, 10);
+      const safeDesc = entry.description.replaceAll(',', ' ');
+      const ref = idx === 1 ? '' : (entry.referenceCode ?? '');
+      const row = `${dateStr},${safeDesc},${ref},${bankImpact.toString()},${baseCurrency}`;
+      rows.push(row);
+      if (idx === 0) {
+        // Duplicate first row to demonstrate SHA-256 deduplication
+        rows.push(row);
+      }
+      idx++;
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    rows.push(`${today},Phi SMS banking chua ghi so,SMS-FEE-DEMO,-55000,${baseCurrency}`);
+    rows.push('bad-date,Dong loi dinh dang de test validation,ERR-DEMO,abc,' + baseCurrency);
+    return `${rows.join('\n')}\n`;
+  }
+
   async processStatement(statementId: string, csvContent: string): Promise<void> {
     const startMs = Date.now();
     const statement = await this.prisma.bankStatement.findUnique({

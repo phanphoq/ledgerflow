@@ -98,6 +98,19 @@ export const quickBookStatementLineSchema = z.object({
   description: z.string().trim().min(3).max(255).optional(),
 });
 
+export const updateWorkspaceSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+});
+
+export const addWorkspaceMemberSchema = z.object({
+  email: z.string().trim().email().max(160),
+  role: workspaceRoleSchema,
+});
+
+export const updateWorkspaceMemberRoleSchema = z.object({
+  role: workspaceRoleSchema,
+});
+
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
 export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
 export type CreateJournalEntryInput = z.infer<typeof createJournalEntrySchema>;
@@ -105,6 +118,9 @@ export type ReverseEntryInput = z.infer<typeof reverseEntrySchema>;
 export type CreateBudgetInput = z.infer<typeof createBudgetSchema>;
 export type ConfirmMatchInput = z.infer<typeof confirmMatchSchema>;
 export type QuickBookStatementLineInput = z.infer<typeof quickBookStatementLineSchema>;
+export type UpdateWorkspaceInput = z.infer<typeof updateWorkspaceSchema>;
+export type AddWorkspaceMemberInput = z.infer<typeof addWorkspaceMemberSchema>;
+export type UpdateWorkspaceMemberRoleInput = z.infer<typeof updateWorkspaceMemberRoleSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;

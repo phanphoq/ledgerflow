@@ -16,6 +16,21 @@ interface AccountRow {
   isActive: boolean;
 }
 
+interface AccountStatement {
+  account: AccountRow;
+  computedBalanceMinor: string;
+  items: Array<{
+    lineId: string;
+    entryNumber: string;
+    entryDate: string;
+    description: string;
+    direction: 'DEBIT' | 'CREDIT';
+    amountMinor: string;
+    deltaMinor: string;
+    runningBalanceMinor: string;
+  }>;
+}
+
 export default function AccountsPage() {
   const { profile, workspace, loading } = useWorkspaceSession();
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
@@ -23,6 +38,7 @@ export default function AccountsPage() {
   const [name, setName] = useState('');
   const [type, setType] = useState('EXPENSE');
   const [error, setError] = useState<string | null>(null);
+  const [statement, setStatement] = useState<AccountStatement | null>(null);
 
   const load = useCallback(async () => {
     if (!workspace) return;
@@ -51,6 +67,14 @@ export default function AccountsPage() {
     }
   }
 
+  async function openStatement(accountId: string) {
+    if (!workspace) return;
+    const detail = await apiRequest<AccountStatement>(
+      `/workspaces/${workspace.id}/accounts/${accountId}/statement`,
+    );
+    setStatement(detail);
+  }
+
   if (loading || !profile || !workspace) return null;
 
   return (
@@ -58,7 +82,7 @@ export default function AccountsPage() {
       profile={profile}
       workspace={workspace}
       title="Hệ thống tài khoản (Chart of Accounts)"
-      subtitle="Quản lý 5 nhóm tài khoản chuẩn kế toán kép: ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE."
+      subtitle="Bấm vào từng tài khoản để xem sao kê biến động và số dư lũy kế (running balance)."
     >
       <form
         onSubmit={handleCreate}
@@ -115,7 +139,11 @@ export default function AccountsPage() {
           </thead>
           <tbody className="divide-y divide-slate-800 bg-slate-950/60">
             {accounts.map((acc) => (
-              <tr key={acc.id}>
+              <tr
+                key={acc.id}
+                onClick={() => void openStatement(acc.id)}
+                className="cursor-pointer transition hover:bg-slate-900/70"
+              >
                 <td className="px-4 py-3 font-mono text-xs text-emerald-400">{acc.code}</td>
                 <td className="px-4 py-3">
                   <p className="font-medium text-white">{acc.name}</p>
@@ -134,6 +162,76 @@ export default function AccountsPage() {
           </tbody>
         </table>
       </div>
+
+      {statement && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
+          <div className="flex h-full w-full max-w-2xl flex-col border-l border-slate-800 bg-slate-950 p-6 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-800 pb-4">
+              <div>
+                <p className="font-mono text-xs text-emerald-400">
+                  {statement.account.code} · {statement.account.type}
+                </p>
+                <h2 className="mt-1 text-lg font-bold text-white">{statement.account.name}</h2>
+                <p className="text-xs text-slate-400">
+                  Số dư lũy kế:{' '}
+                  <span className="font-mono text-white">
+                    {formatMoney(statement.computedBalanceMinor, workspace.baseCurrency)}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatement(null)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Đóng
+              </button>
+            </div>
+
+            <div className="mt-4 flex-1 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-900 uppercase text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Ngày / Bút toán</th>
+                    <th className="px-3 py-2">Diễn giải</th>
+                    <th className="px-3 py-2 text-right">Biến động</th>
+                    <th className="px-3 py-2 text-right">Số dư</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {statement.items.map((item) => (
+                    <tr key={item.lineId}>
+                      <td className="px-3 py-2.5">
+                        <p className="text-slate-300">{item.entryDate}</p>
+                        <p className="font-mono text-[11px] text-slate-500">{item.entryNumber}</p>
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-200">{item.description}</td>
+                      <td
+                        className={`px-3 py-2.5 text-right font-mono ${
+                          BigInt(item.deltaMinor) >= 0n ? 'text-emerald-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {BigInt(item.deltaMinor) >= 0n ? '+' : ''}
+                        {formatMoney(item.deltaMinor, workspace.baseCurrency)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-white">
+                        {formatMoney(item.runningBalanceMinor, workspace.baseCurrency)}
+                      </td>
+                    </tr>
+                  ))}
+                  {statement.items.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
+                        Chưa có phát sinh nào trên tài khoản này.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardShell>
   );
 }

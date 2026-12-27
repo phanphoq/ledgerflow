@@ -7,6 +7,7 @@ import {
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -84,6 +85,28 @@ export class LedgerController {
       res.setHeader('Idempotency-Replayed', 'true');
     }
     return result.entry;
+  }
+
+  @Post(':entryId/post')
+  @Roles('ACCOUNTANT', 'OWNER')
+  @ApiOperation({ summary: 'Post an existing balanced DRAFT journal entry' })
+  postDraft(
+    @Param('workspaceId') workspaceId: string,
+    @Param('entryId') entryId: string,
+    @CurrentUser() user: AccessTokenPayload,
+  ) {
+    return this.ledgerService.postDraft(workspaceId, entryId, user.sub);
+  }
+
+  @Delete(':entryId')
+  @Roles('ACCOUNTANT', 'OWNER')
+  @ApiOperation({ summary: 'Delete a DRAFT journal entry (POSTED entries are immutable)' })
+  deleteDraft(
+    @Param('workspaceId') workspaceId: string,
+    @Param('entryId') entryId: string,
+    @CurrentUser() user: AccessTokenPayload,
+  ) {
+    return this.ledgerService.deleteDraft(workspaceId, entryId, user.sub);
   }
 
   @Post(':entryId/reverse')

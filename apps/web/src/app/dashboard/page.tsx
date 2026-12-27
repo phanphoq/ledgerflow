@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  ResponsiveContainer,
+  Legend,
   Tooltip,
   XAxis,
   YAxis,
@@ -41,6 +41,21 @@ export default function DashboardPage() {
   const { profile, workspace, loading } = useWorkspaceSession();
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const chartBoxRef = useRef<HTMLDivElement | null>(null);
+  const [chartWidth, setChartWidth] = useState(0);
+
+  useEffect(() => {
+    const el = chartBoxRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.floor(el.getBoundingClientRect().width);
+      if (next > 0) setChartWidth(next);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading, workspace]);
 
   useEffect(() => {
     if (!workspace) return;
@@ -115,13 +130,21 @@ export default function DashboardPage() {
             <h2 className="text-sm font-semibold text-white">Doanh thu vs Chi phí (6 tháng)</h2>
             <span className="text-xs text-slate-500">Đơn vị: triệu VND</span>
           </div>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartRows}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="month" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+          <div ref={chartBoxRef} className="h-72 w-full min-w-0">
+            {chartRows.length > 0 && chartWidth > 0 ? (
+              <BarChart
+                width={chartWidth}
+                height={288}
+                data={chartRows}
+                barGap={6}
+                barCategoryGap="24%"
+                margin={{ top: 8, right: 16, left: 0, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis dataKey="month" stroke="#94a3b8" fontSize={12} tickLine={false} />
+                <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
                 <Tooltip
+                  cursor={{ fill: '#1e293b', opacity: 0.45 }}
                   contentStyle={{
                     backgroundColor: '#0f172a',
                     borderColor: '#334155',
@@ -129,10 +152,27 @@ export default function DashboardPage() {
                     fontSize: '12px',
                   }}
                 />
-                <Bar dataKey="revenue" name="Doanh thu" fill="#10b981" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="expense" name="Chi phí" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                <Bar
+                  dataKey="revenue"
+                  name="Doanh thu"
+                  fill="#10b981"
+                  radius={[4, 4, 0, 0]}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="expense"
+                  name="Chi phí"
+                  fill="#f43f5e"
+                  radius={[4, 4, 0, 0]}
+                  isAnimationActive={false}
+                />
               </BarChart>
-            </ResponsiveContainer>
+            ) : (
+              <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
+                Đang tải biểu đồ dòng tiền...
+              </div>
+            )}
           </div>
         </div>
 

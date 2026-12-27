@@ -39,6 +39,16 @@ export class AccountsController {
     return this.accountsService.create(workspaceId, ws.baseCurrency, user.sub, body);
   }
 
+  @Get(':accountId/statement')
+  @Roles('VIEWER', 'ACCOUNTANT', 'OWNER')
+  @ApiOperation({ summary: 'Get account ledger statement with running balance' })
+  statement(
+    @Param('workspaceId') workspaceId: string,
+    @Param('accountId') accountId: string,
+  ) {
+    return this.accountsService.getStatement(workspaceId, accountId);
+  }
+
   @Patch(':accountId')
   @Roles('ACCOUNTANT', 'OWNER')
   @ApiOperation({ summary: 'Update account metadata or active state' })

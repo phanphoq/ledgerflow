@@ -2,7 +2,7 @@
 
 import { ChangeEvent, useCallback, useEffect, useState } from 'react';
 import { DashboardShell } from '@/components/DashboardShell';
-import { apiRequest } from '@/lib/api-client';
+import { apiRequest, downloadAuthenticatedCsv } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useWorkspaceSession } from '@/lib/use-session';
 
@@ -147,10 +147,24 @@ export default function ReconcilePage() {
             <code>reference_code,currency</code>).
           </p>
         </div>
-        <label className="cursor-pointer rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400">
-          {uploading ? 'Đang xử lý...' : 'Chọn file CSV'}
-          <input type="file" accept=".csv" onChange={(e) => void handleUpload(e)} className="hidden" />
-        </label>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              void downloadAuthenticatedCsv(
+                `/workspaces/${workspace.id}/reconciliation/sample.csv`,
+                'ledgerflow-sample-statement.csv',
+              )
+            }
+            className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+          >
+            Tải CSV mẫu
+          </button>
+          <label className="cursor-pointer rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400">
+            {uploading ? 'Đang xử lý...' : 'Chọn file CSV'}
+            <input type="file" accept=".csv" onChange={(e) => void handleUpload(e)} className="hidden" />
+          </label>
+        </div>
       </div>
 
       {error && (
