@@ -8,6 +8,7 @@ import {
   GitCompareArrows,
   Landmark,
   LogOut,
+  Settings,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ const navItems = [
   { href: '/dashboard/budgets', label: 'Ngân sách', icon: Wallet },
   { href: '/dashboard/reports', label: 'Báo cáo & Xuất', icon: FileSpreadsheet },
   { href: '/dashboard/audit', label: 'Audit Trail', icon: ShieldCheck },
+  { href: '/dashboard/settings', label: 'Cài đặt', icon: Settings },
 ];
 
 export function DashboardShell({

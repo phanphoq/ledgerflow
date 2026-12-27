@@ -132,4 +132,69 @@ export class AccountsService {
 
     return this.toDto(updated);
   }
+
+  async getStatement(workspaceId: string, accountId: string) {
+    const account = await this.prisma.account.findFirst({
+      where: { id: accountId, workspaceId },
+    });
+    if (!account) {
+      throw new NotFoundException({
+        code: 'ACCOUNT_NOT_FOUND',
+        message: 'Account not found in workspace',
+      });
+    }
+
+    const lines = await this.prisma.journalLine.findMany({
+      where: {
+        accountId,
+        entry: { workspaceId, status: { in: ['POSTED', 'REVERSED'] } },
+      },
+      include: {
+        entry: {
+          select: {
+            id: true,
+            entryNumber: true,
+            entryDate: true,
+            description: true,
+            referenceCode: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: [{ entry: { entryDate: 'asc' } }, { createdAt: 'asc' }],
+    });
+
+    const isDebitNormal = account.type === 'ASSET' || account.type === 'EXPENSE';
+    let runningBalance = 0n;
+
+    const items = lines.map((line) => {
+      const delta = isDebitNormal
+        ? line.direction === 'DEBIT'
+          ? line.amountMinor
+          : -line.amountMinor
+        : line.direction === 'CREDIT'
+          ? line.amountMinor
+          : -line.amountMinor;
+      runningBalance += delta;
+      return {
+        lineId: line.id,
+        entryId: line.entry.id,
+        entryNumber: line.entry.entryNumber,
+        entryDate: line.entry.entryDate.toISOString().slice(0, 10),
+        description: line.entry.description,
+        referenceCode: line.entry.referenceCode,
+        entryStatus: line.entry.status,
+        direction: line.direction,
+        amountMinor: line.amountMinor.toString(),
+        deltaMinor: delta.toString(),
+        runningBalanceMinor: runningBalance.toString(),
+      };
+    });
+
+    return {
+      account: this.toDto(account),
+      items: items.reverse(),
+      computedBalanceMinor: runningBalance.toString(),
+    };
+  }
 }

@@ -137,4 +137,76 @@ export class AnalyticsService {
       isBalanced: grandDebit === grandCredit,
     };
   }
+
+  async getProfitAndLoss(workspaceId: string, fromDate?: string, toDate?: string) {
+    const dateFilter: { gte?: Date; lte?: Date } = {};
+    if (fromDate && /^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
+      dateFilter.gte = new Date(`${fromDate}T00:00:00.000Z`);
+    }
+    if (toDate && /^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+      dateFilter.lte = new Date(`${toDate}T00:00:00.000Z`);
+    }
+
+    const lines = await this.prisma.journalLine.findMany({
+      where: {
+        entry: {
+          workspaceId,
+          status: 'POSTED',
+          ...(Object.keys(dateFilter).length > 0 ? { entryDate: dateFilter } : {}),
+        },
+        account: { type: { in: ['REVENUE', 'EXPENSE'] } },
+      },
+      include: {
+        account: { select: { code: true, name: true, type: true } },
+      },
+    });
+
+    const revMap = new Map<string, { code: string; name: string; amount: bigint }>();
+    const expMap = new Map<string, { code: string; name: string; amount: bigint }>();
+    let totalRevenue = 0n;
+    let totalExpense = 0n;
+
+    for (const line of lines) {
+      if (line.account.type === 'REVENUE') {
+        const delta = line.direction === 'CREDIT' ? line.amountMinor : -line.amountMinor;
+        totalRevenue += delta;
+        const item = revMap.get(line.account.code) ?? {
+          code: line.account.code,
+          name: line.account.name,
+          amount: 0n,
+        };
+        item.amount += delta;
+        revMap.set(line.account.code, item);
+      } else {
+        const delta = line.direction === 'DEBIT' ? line.amountMinor : -line.amountMinor;
+        totalExpense += delta;
+        const item = expMap.get(line.account.code) ?? {
+          code: line.account.code,
+          name: line.account.name,
+          amount: 0n,
+        };
+        item.amount += delta;
+        expMap.set(line.account.code, item);
+      }
+    }
+
+    const netIncome = totalRevenue - totalExpense;
+    const profitMarginPct =
+      totalRevenue > 0n ? Number((netIncome * 10000n) / totalRevenue) / 100 : 0;
+
+    return {
+      fromDate: fromDate ?? null,
+      toDate: toDate ?? null,
+      revenues: [...revMap.values()]
+        .sort((a, b) => a.code.localeCompare(b.code))
+        .map((r) => ({ code: r.code, name: r.name, amountMinor: r.amount.toString() })),
+      expenses: [...expMap.values()]
+        .sort((a, b) => a.code.localeCompare(b.code))
+        .map((e) => ({ code: e.code, name: e.name, amountMinor: e.amount.toString() })),
+      totalRevenueMinor: totalRevenue.toString(),
+      totalExpenseMinor: totalExpense.toString(),
+      netIncomeMinor: netIncome.toString(),
+      profitMarginPct,
+    };
+  }
 }

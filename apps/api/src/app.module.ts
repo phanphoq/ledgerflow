@@ -10,6 +10,7 @@ import { BudgetsModule } from './modules/budgets/budgets.module';
 import { ExportsModule } from './modules/exports/exports.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
+import { WorkspacesModule } from './modules/workspaces/workspaces.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { ReconciliationModule } from './modules/reconciliation/reconciliation.mo
     }),
     PrismaModule,
     AuthModule,
+    WorkspacesModule,
     AccountsModule,
     LedgerModule,
     ReconciliationModule,

@@ -29,6 +29,13 @@ interface JournalEntryItem {
   }>;
 }
 
+interface DraftLine {
+  accountId: string;
+  direction: 'DEBIT' | 'CREDIT';
+  amountMinor: string;
+  memo: string;
+}
+
 export default function LedgerPage() {
   const { profile, workspace, loading } = useWorkspaceSession();
   const [entries, setEntries] = useState<JournalEntryItem[]>([]);
@@ -42,9 +49,8 @@ export default function LedgerPage() {
   const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
   const [referenceCode, setReferenceCode] = useState('');
-  const [debitAccountId, setDebitAccountId] = useState('');
-  const [creditAccountId, setCreditAccountId] = useState('');
-  const [amount, setAmount] = useState('1000000');
+  const [postImmediately, setPostImmediately] = useState(true);
+  const [draftLines, setDraftLines] = useState<DraftLine[]>([]);
 
   const loadData = useCallback(async () => {
     if (!workspace) return;
@@ -60,17 +66,54 @@ export default function LedgerPage() {
     ]);
     setEntries(entryRes.items);
     setAccounts(accRes);
-    if (!debitAccountId && accRes[0]) setDebitAccountId(accRes[0].id);
-    if (!creditAccountId && accRes[1]) setCreditAccountId(accRes[1].id);
-  }, [workspace, search, statusFilter, debitAccountId, creditAccountId]);
+    setDraftLines((prev) => {
+      if (prev.length >= 2) return prev;
+      if (accRes.length < 2) return prev;
+      return [
+        { accountId: accRes[0].id, direction: 'DEBIT', amountMinor: '1000000', memo: '' },
+        { accountId: accRes[1].id, direction: 'CREDIT', amountMinor: '1000000', memo: '' },
+      ];
+    });
+  }, [workspace, search, statusFilter]);
 
   useEffect(() => {
     void loadData().catch((err) => setError(err instanceof Error ? err.message : 'Lỗi tải sổ cái'));
   }, [loadData]);
 
+  function updateLine(index: number, patch: Partial<DraftLine>) {
+    setDraftLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  }
+
+  function addLine() {
+    if (!accounts[0]) return;
+    setDraftLines((prev) => [
+      ...prev,
+      { accountId: accounts[0].id, direction: 'CREDIT', amountMinor: '', memo: '' },
+    ]);
+  }
+
+  function removeLine(index: number) {
+    setDraftLines((prev) => (prev.length <= 2 ? prev : prev.filter((_, i) => i !== index)));
+  }
+
+  const lineSums = draftLines.reduce(
+    (acc, line) => {
+      if (!/^[1-9]\d*$/.test(line.amountMinor.trim())) {
+        return { ...acc, allValid: false };
+      }
+      const amt = BigInt(line.amountMinor.trim());
+      if (line.direction === 'DEBIT') acc.debit += amt;
+      else acc.credit += amt;
+      return acc;
+    },
+    { debit: 0n, credit: 0n, allValid: draftLines.length >= 2 },
+  );
+  const diffMinor = lineSums.debit - lineSums.credit;
+  const isBalanced = lineSums.allValid && lineSums.debit > 0n && diffMinor === 0n;
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    if (!workspace) return;
+    if (!workspace || !isBalanced) return;
     setError(null);
     setNotice(null);
 
@@ -84,21 +127,58 @@ export default function LedgerPage() {
             entryDate,
             description,
             referenceCode: referenceCode.trim() || undefined,
-            postImmediately: true,
-            lines: [
-              { accountId: debitAccountId, direction: 'DEBIT', amountMinor: amount },
-              { accountId: creditAccountId, direction: 'CREDIT', amountMinor: amount },
-            ],
+            postImmediately,
+            lines: draftLines.map((l) => ({
+              accountId: l.accountId,
+              direction: l.direction,
+              amountMinor: l.amountMinor.trim(),
+              memo: l.memo.trim() || undefined,
+            })),
           }),
         },
       );
-      setNotice(`Đã ghi sổ bút toán ${created.entryNumber} (cân bằng DEBIT = CREDIT).`);
+      setNotice(
+        postImmediately
+          ? `Đã ghi sổ bút toán ${created.entryNumber} (${created.lines.length} dòng cân bằng).`
+          : `Đã lưu bản nháp ${created.entryNumber}.`,
+      );
       setShowModal(false);
       setDescription('');
       setReferenceCode('');
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tạo bút toán');
+    }
+  }
+
+  async function handlePostDraft(entry: JournalEntryItem) {
+    if (!workspace) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/workspaces/${workspace.id}/journal-entries/${entry.id}/post`, {
+        method: 'POST',
+      });
+      setNotice(`Đã ghi sổ bản nháp ${entry.entryNumber}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể ghi sổ bản nháp');
+    }
+  }
+
+  async function handleDeleteDraft(entry: JournalEntryItem) {
+    if (!workspace) return;
+    if (!window.confirm(`Xóa bản nháp ${entry.entryNumber}?`)) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/workspaces/${workspace.id}/journal-entries/${entry.id}`, {
+        method: 'DELETE',
+      });
+      setNotice(`Đã xóa bản nháp ${entry.entryNumber}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xóa bản nháp');
     }
   }
 
@@ -138,7 +218,7 @@ export default function LedgerPage() {
       profile={profile}
       workspace={workspace}
       title="Sổ cái kế toán kép (Journal Ledger)"
-      subtitle="Bút toán POSTED là bất biến — sửa sai bắt buộc tạo Reversal Entry."
+      subtitle="Hỗ trợ bút toán nhiều dòng (split entry), lưu nháp (DRAFT), ghi sổ bất biến & Reversal Entry."
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -146,7 +226,7 @@ export default function LedgerPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm mô tả, số bút toán, ref..."
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            className="w-64 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none sm:w-72"
           />
           <select
             value={statusFilter}
@@ -155,8 +235,8 @@ export default function LedgerPage() {
           >
             <option value="">Tất cả trạng thái</option>
             <option value="POSTED">POSTED</option>
-            <option value="REVERSED">REVERSED</option>
             <option value="DRAFT">DRAFT</option>
+            <option value="REVERSED">REVERSED</option>
           </select>
         </div>
         <button
@@ -206,6 +286,24 @@ export default function LedgerPage() {
                 >
                   {entry.status}
                 </span>
+                {entry.status === 'DRAFT' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handlePostDraft(entry)}
+                      className="rounded-md border border-emerald-500/40 px-2.5 py-1 text-xs text-emerald-300 hover:bg-emerald-500/10"
+                    >
+                      Ghi sổ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteDraft(entry)}
+                      className="rounded-md border border-rose-500/40 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/10"
+                    >
+                      Xóa nháp
+                    </button>
+                  </>
+                )}
                 {entry.status === 'POSTED' && (
                   <button
                     type="button"
@@ -250,12 +348,12 @@ export default function LedgerPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
           >
-            <h2 className="text-lg font-bold text-white">Ghi sổ bút toán cân bằng</h2>
+            <h2 className="text-lg font-bold text-white">Tạo bút toán kép (Multi-line)</h2>
             <p className="mt-1 text-xs text-slate-400">
-              Client tự gắn header <code className="text-emerald-300">Idempotency-Key</code> để
-              chống ghi trùng.
+              Hỗ trợ tách nhiều dòng hạch toán và tự gắn{' '}
+              <code className="text-emerald-300">Idempotency-Key</code>.
             </p>
 
             <div className="mt-4 space-y-3 text-sm">
@@ -287,57 +385,95 @@ export default function LedgerPage() {
                   required
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Ví dụ: Thu doanh thu gói SaaS"
+                  placeholder="Ví dụ: Thu hóa đơn có kèm thuế GTGT"
                   className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
                 />
               </label>
 
-              <label className="block">
-                <span className="text-xs text-emerald-300">Tài khoản Nợ (DEBIT)</span>
-                <select
-                  value={debitAccountId}
-                  onChange={(e) => setDebitAccountId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
-                >
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} — {a.name} ({a.type})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase text-slate-400">
+                    Các dòng hạch toán ({draftLines.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addLine}
+                    className="rounded border border-slate-700 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-800"
+                  >
+                    + Thêm dòng
+                  </button>
+                </div>
 
-              <label className="block">
-                <span className="text-xs text-sky-300">Tài khoản Có (CREDIT)</span>
-                <select
-                  value={creditAccountId}
-                  onChange={(e) => setCreditAccountId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
-                >
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} — {a.name} ({a.type})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                {draftLines.map((line, idx) => (
+                  <div key={idx} className="grid grid-cols-12 items-center gap-2">
+                    <select
+                      value={line.accountId}
+                      onChange={(e) => updateLine(idx, { accountId: e.target.value })}
+                      className="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                    >
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.code} — {a.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={line.direction}
+                      onChange={(e) =>
+                        updateLine(idx, { direction: e.target.value as 'DEBIT' | 'CREDIT' })
+                      }
+                      className="col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+                    >
+                      <option value="DEBIT">DEBIT</option>
+                      <option value="CREDIT">CREDIT</option>
+                    </select>
+                    <input
+                      required
+                      pattern="^[1-9][0-9]*$"
+                      placeholder="Số tiền"
+                      value={line.amountMinor}
+                      onChange={(e) => updateLine(idx, { amountMinor: e.target.value })}
+                      className="col-span-4 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={draftLines.length <= 2}
+                      onClick={() => removeLine(idx)}
+                      className="col-span-1 rounded py-2 text-center text-xs text-slate-400 hover:text-rose-400 disabled:opacity-30"
+                      title="Xóa dòng"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
 
-              <label className="block">
-                <span className="text-xs text-slate-400">
-                  Số tiền nguyên ({workspace.baseCurrency} minor units)
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
+                  isBalanced
+                    ? 'bg-emerald-500/10 text-emerald-300'
+                    : 'bg-rose-500/10 text-rose-300'
+                }`}
+              >
+                <span>
+                  DEBIT: {formatMoney(lineSums.debit, workspace.baseCurrency)} · CREDIT:{' '}
+                  {formatMoney(lineSums.credit, workspace.baseCurrency)}
                 </span>
-                <input
-                  required
-                  pattern="^[1-9][0-9]*$"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"
-                />
-              </label>
+                <span className="font-semibold">
+                  {isBalanced
+                    ? '✓ Cân bằng (chênh lệch = 0)'
+                    : `Chênh lệch: ${formatMoney(diffMinor, workspace.baseCurrency)}`}
+                </span>
+              </div>
 
-              <p className="rounded-md bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
-                Chênh lệch DEBIT − CREDIT = 0 (Hợp lệ để ghi sổ)
-              </p>
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={postImmediately}
+                  onChange={(e) => setPostImmediately(e.target.checked)}
+                />
+                <span>Ghi sổ ngay (bỏ chọn để lưu ở trạng thái DRAFT)</span>
+              </label>
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -350,9 +486,10 @@ export default function LedgerPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+                disabled={!isBalanced}
+                className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Ghi sổ ngay
+                {postImmediately ? 'Ghi sổ ngay' : 'Lưu bản nháp'}
               </button>
             </div>
           </form>
