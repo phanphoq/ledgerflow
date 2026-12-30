@@ -1,0 +1,30 @@
+# Version control & editor
+.git
+.github
+.vscode
+
+# Local dependencies & build caches (installed cleanly inside Docker)
+node_modules
+**/node_modules
+.pnpm-store
+dist
+**/dist
+.next
+**/.next
+coverage
+**/coverage
+
+# Secrets & local data
+.env
+.env.*
+!.env.example
+data/generated
+uploads
+logs
+*.log
+
+# Docs & media (not needed in API runtime image)
+docs
+apps/web/e2e
+playwright-report
+test-results

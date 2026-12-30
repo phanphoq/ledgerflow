@@ -15,11 +15,11 @@ services:
         value: 'false'
       - key: DEMO_ENABLED
         value: 'true'
+      - key: AUTO_SEED_DEMO
+        value: 'true'
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_URL
-        sync: false
-      - key: REDIS_URL
         sync: false
       - key: CORS_ORIGIN
         sync: false
@@ -27,3 +27,4 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
+      # Optional: add REDIS_URL and set ENABLE_QUEUE=true if using Upstash Redis
