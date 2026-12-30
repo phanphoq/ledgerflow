@@ -67,10 +67,10 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = Number(process.env.API_PORT ?? process.env.PORT ?? 4000);
-  await app.listen(port);
-  console.log(`LedgerFlow API running on http://localhost:${port}/api/v1`);
-  console.log(`Swagger docs available at http://localhost:${port}/api/docs`);
+  const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
+  await app.listen(port, '0.0.0.0');
+  console.log(`LedgerFlow API running on http://0.0.0.0:${port}/api/v1`);
+  console.log(`Swagger docs available at http://0.0.0.0:${port}/api/docs`);
 }
 
 bootstrap();
